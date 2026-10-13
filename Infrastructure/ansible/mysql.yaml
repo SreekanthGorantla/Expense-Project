@@ -1,0 +1,40 @@
+- name: configure mysql server
+  hosts: mysql
+  become: yes
+  vars:
+    mysql_root_password: ExpenseApp@1
+  tasks:
+  - name: Install MySQL libraries
+    ansible.builtin.pip:
+      name: "{{ item }}"
+      executable: pip3.9
+    loop:
+    - cryptography
+    - PyMySQL
+
+  - name: Install MySQL server
+    ansible.builtin.package:
+      name: mysql-server
+      state: installed
+      
+  - name: Start and enable MySQL server
+    ansible.builtin.service:
+      name: mysqld
+      state: started
+      enabled: yes
+
+  - name: connect to mysql server
+    community.mysql.mysql_info:
+      login_user: root
+      login_password: "{{ mysql_root_password }}"
+      login_host: mysql.sreeaws.shop
+    register: mysql_info
+    ignore_errors: true
+
+  - name: print mysql registered output
+    ansible.builtin.debug:
+      msg: "MySQL info: {{ mysql_info }}"
+
+  - name: Setup root password
+    ansible.builtin.command: "mysql_secure_installation --set-root-pass {{ mysql_root_password }}"
+    when: mysql_info.failed is true

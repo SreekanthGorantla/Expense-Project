@@ -1,0 +1,70 @@
+- name: Configure backend Server
+  hosts: backend
+  become: yes
+  tasks:
+  - name: Disable current nodejs
+    ansible.builtin.command: dnf module disable nodejs -y
+  
+  - name: Enable nodejs 20
+    ansible.builtin.command: dnf module enable nodejs:20 -y
+  
+  - name: Install nodejs
+    ansible.builtin.package:
+      name: "{{item}}"
+      state: present
+    loop:
+    - mysql
+    - nodejs
+
+  - name: Create Expense User
+    ansible.builtin.user:
+      name: expense
+  
+  - name: Create app directory
+    ansible.builtin.file:
+      path: /app
+      state: directory
+
+  - name: Download backend code
+    ansible.builtin.get_url:
+      url: https://expense-builds.s3.us-east-1.amazonaws.com/expense-backend-v2.zip
+      dest: /tmp/backend.zip
+
+  - name: Unzip backend code
+    ansible.builtin.unarchive:  # this helps to unzip in ansible
+      src: /tmp/backend.zip
+      dest: /app
+      remote_src: yes
+
+  - name: Install dependencies
+    community.general.npm: 
+      path: /app
+
+  - name: Copy backend service 
+    ansible.builtin.copy:
+      src: backend.service
+      dest: /etc/systemd/system/backend.service
+
+  - name: Install python libs
+    ansible.builtin.pip:
+      name: "{{ item }}"
+      executable: pip3.9
+    loop:
+    - cryptography
+    - PyMySQL
+
+  - name: Import mysql data
+    community.mysql.mysql_db:
+      state: import
+      name: all
+      login_user: root
+      login_password: ExpenseApp@1
+      login_host: mysql.sreeaws.shop
+      target: /app/schema/backend.sql
+
+  - name: daemon reload and restart service
+    ansible.builtin.systemd_service:
+      enabled: true
+      state: restarted
+      daemon_reload: true
+      name: backend
