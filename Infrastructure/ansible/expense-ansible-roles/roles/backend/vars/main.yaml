@@ -1,4 +1,4 @@
-MYSQL_HOST: mysql.sreeaws.space
+MYSQL_HOST: mysql.sreeaws.shop
 MYSQL_USER: root
 MYSQL_PASSWORD: ExpenseApp@1
 APP_LOCATION: /app

@@ -3,7 +3,7 @@ Description = Backend Service
 
 [Service]
 User=expense
-Environment=DB_HOST="mysql.sreeaws.space"
+Environment=DB_HOST="mysql.sreeaws.shop"
 ExecStart=/bin/node /app/index.js
 SyslogIdentifier=backend
 
