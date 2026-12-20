@@ -18,7 +18,7 @@ module "bastion_sg" {
   common_tags    = var.common_tags
 }
 
- module "vpn_sg" {
+module "vpn_sg" {
   source         = "git::https://github.com/SreekanthGorantla/terraform-aws-securitygroup.git?ref=main"
   project_name   = var.project_name
   environment    = var.environment
@@ -26,7 +26,7 @@ module "bastion_sg" {
   sg_description = "Created for VPN instances in expense dev"
   vpc_id         = data.aws_ssm_parameter.vpc_id.value
   common_tags    = var.common_tags
-} 
+}
 
 module "alb_ingress_sg" {
   source         = "git::https://github.com/SreekanthGorantla/terraform-aws-securitygroup.git?ref=main"
@@ -86,12 +86,12 @@ resource "aws_security_group_rule" "eks_node_eks_control_plane" {
 } */
 
 resource "aws_security_group_rule" "node_vpc" {
-  type                     = "ingress"
-  from_port                = 0
-  to_port                  = 0
-  protocol                 = "-1"
-  cidr_blocks              = ["10.0.0.0/16"]  # our private IP address range
-  security_group_id        = module.eks_node_sg.sg_id
+  type              = "ingress"
+  from_port         = 0
+  to_port           = 0
+  protocol          = "-1"
+  cidr_blocks       = ["10.0.0.0/16"] # our private IP address range
+  security_group_id = module.eks_node_sg.sg_id
 }
 
 resource "aws_security_group_rule" "node_bastion" {
@@ -123,31 +123,33 @@ resource "aws_security_group_rule" "alb_ingress_bastion_https" {
 }
 
 resource "aws_security_group_rule" "alb_ingress_public_https" {
-  type                     = "ingress"
-  from_port                = 443
-  to_port                  = 443
-  protocol                 = "tcp"
-  cidr_blocks              = ["0.0.0.0/0"]
-  security_group_id        = module.alb_ingress_sg.sg_id
+  type              = "ingress"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
+  cidr_blocks       = ["0.0.0.0/0"]
+  security_group_id = module.alb_ingress_sg.sg_id
 }
 
 # JDOPS-32, Bastion host should be accessed from office network
 resource "aws_security_group_rule" "bastion_public" {
-  type                     = "ingress"
-  from_port                = 22
-  to_port                  = 22
-  protocol                 = "tcp"
-  cidr_blocks              = ["0.0.0.0/0"]
-  security_group_id        = module.bastion_sg.sg_id
+  for_each          = toset(var.authorized_ssh_cidrs)
+  type              = "ingress"
+  from_port         = 22
+  to_port           = 22
+  protocol          = "tcp"
+  cidr_blocks       = [each.value]
+  security_group_id = module.bastion_sg.sg_id
 }
 
 resource "aws_security_group_rule" "vpn_public" {
-  type                     = "ingress"
-  from_port                = 22
-  to_port                  = 22
-  protocol                 = "tcp"
-  cidr_blocks    = ["0.0.0.0/0"]
-  security_group_id        = module.vpn_sg.sg_id
+  for_each          = toset(var.authorized_ssh_cidrs)
+  type              = "ingress"
+  from_port         = 22
+  to_port           = 22
+  protocol          = "tcp"
+  cidr_blocks       = [each.value]
+  security_group_id = module.vpn_sg.sg_id
 }
 
 # This is used to connect to RDD database
