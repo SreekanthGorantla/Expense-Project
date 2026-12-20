@@ -1,58 +1,18 @@
-├── architecture/
-│   ├── aws-architecture.drawio
-│   ├── network-diagram.png
-│   └── README.md
-│
-├── infrastructure/
-│   ├── terraform/
-│   │   ├── modules/
-│   │   │   ├── vpc/
-│   │   │   ├── eks/
-│   │   │   ├── rds/
-│   │   │   ├── alb/
-│   │   │   ├── security-groups/
-│   │   │   └── iam/
-│   │   ├── dev/
-│   │   ├── qa/
-│   │   ├── uat/
-│   │   └── prod/
-│   │
-│   └── ansible/
-│       ├── playbooks/
-│       └── inventory/
-│
-├── kubernetes/
-│   ├── frontend/
-│   ├── accounts-service/
-│   ├── transactions-service/
-│   ├── customer-service/
-│   ├── notifications-service/
-│   ├── ingress/
-│   └── monitoring/
-│
+Expense-Project/
 ├── applications/
-│   ├── frontend/
-│   ├── accounts/
-│   ├── transactions/
-│   ├── customers/
-│   └── notifications/
-│
+│   ├── backend/                 # Node.js API, schema, and Dockerfile
+│   └── frontend/                # Static frontend and Dockerfile
+├── Infrastructure/
+│   ├── ansible/                 # VM-based deployment playbooks and roles
+│   └── terraform/
+│       └── modules/             # VPC, security groups, RDS, EKS, and ECR
+├── kubernetes/
+│   └── helm/
+│       ├── backend/
+│       └── frontend/
 ├── cicd/
-│   ├── github-actions/
-│   ├── jenkins/
-│   └── sonar/
-│
-├── monitoring/
-│   ├── prometheus/
-│   ├── grafana/
-│   ├── loki/
-│   └── alertmanager/
-│
-├── security/
-│   ├── trivy/
-│   ├── tfsec/
-│   └── secrets/
-│
-├── scripts/
-│
-├── docs/
+│   └── jenkins/
+│       ├── Jenkinsfile
+│       └── README.md
+├── Scripts/
+└── README.MD

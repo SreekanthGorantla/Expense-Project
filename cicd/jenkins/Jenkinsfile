@@ -1,0 +1,174 @@
+pipeline {
+    agent { label 'expense-eks' }
+
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 60, unit: 'MINUTES')
+        ansiColor('xterm')
+    }
+
+    parameters {
+        booleanParam(
+            name: 'PROVISION_INFRA',
+            defaultValue: false,
+            description: 'Plan and, after approval, apply the ECR and EKS Terraform modules.'
+        )
+    }
+
+    environment {
+        AWS_REGION = 'us-east-1'
+        EKS_CLUSTER_NAME = 'expense-dev'
+        K8S_NAMESPACE = 'expense'
+        ECR_BACKEND_REPOSITORY = 'expense/backend'
+        ECR_FRONTEND_REPOSITORY = 'expense/frontend'
+    }
+
+    stages {
+        stage('Validate source and charts') {
+            steps {
+                sh '''
+                    set -eu
+                    command -v terraform
+                    command -v aws
+                    command -v docker
+                    command -v kubectl
+                    command -v helm
+                    command -v node
+                    test -f applications/backend/Dockerfile
+                    test -f applications/frontend/Dockerfile
+                    helm lint kubernetes/helm/backend
+                    helm lint kubernetes/helm/frontend
+                    find applications/backend -name '*.js' -print0 | xargs -0 -n1 node --check
+                '''
+            }
+        }
+
+        stage('Plan infrastructure') {
+            when {
+                allOf {
+                    branch 'main'
+                    expression { params.PROVISION_INFRA }
+                }
+            }
+            steps {
+                withAWS(credentials: 'aws-creds', region: "${AWS_REGION}") {
+                    sh '''
+                        set -eu
+                        for module in 70-ecr 40-eks; do
+                            terraform -chdir="Infrastructure/terraform/modules/${module}" init -input=false
+                            terraform -chdir="Infrastructure/terraform/modules/${module}" validate
+                            terraform -chdir="Infrastructure/terraform/modules/${module}" plan \
+                                -input=false -out=jenkins.tfplan
+                        done
+                    '''
+                }
+            }
+        }
+
+        stage('Approve infrastructure changes') {
+            when {
+                allOf {
+                    branch 'main'
+                    expression { params.PROVISION_INFRA }
+                }
+            }
+            steps {
+                input message: 'Apply the reviewed ECR and EKS Terraform plans?', ok: 'Apply'
+            }
+        }
+
+        stage('Apply infrastructure') {
+            when {
+                allOf {
+                    branch 'main'
+                    expression { params.PROVISION_INFRA }
+                }
+            }
+            steps {
+                withAWS(credentials: 'aws-creds', region: "${AWS_REGION}") {
+                    sh '''
+                        set -eu
+                        terraform -chdir=Infrastructure/terraform/modules/70-ecr apply \
+                            -input=false -auto-approve jenkins.tfplan
+                        terraform -chdir=Infrastructure/terraform/modules/40-eks apply \
+                            -input=false -auto-approve jenkins.tfplan
+                    '''
+                }
+            }
+        }
+
+        stage('Build and publish images') {
+            when {
+                allOf {
+                    branch 'main'
+                    not { expression { params.PROVISION_INFRA } }
+                }
+            }
+            steps {
+                withAWS(credentials: 'aws-creds', region: "${AWS_REGION}") {
+                    script {
+                        env.AWS_ACCOUNT_ID = sh(
+                            script: 'aws sts get-caller-identity --query Account --output text',
+                            returnStdout: true
+                        ).trim()
+                        env.ECR_REGISTRY = "${env.AWS_ACCOUNT_ID}.dkr.ecr.${env.AWS_REGION}.amazonaws.com"
+                        def commit = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
+                        env.IMAGE_TAG = "${env.BUILD_NUMBER}-${commit}"
+                    }
+                    sh '''
+                        set -eu
+                        export DOCKER_CONFIG="$WORKSPACE/.docker-config"
+                        mkdir -p "$DOCKER_CONFIG"
+                        trap 'docker logout "$ECR_REGISTRY" >/dev/null 2>&1 || true' EXIT
+                        aws ecr get-login-password --region "$AWS_REGION" |
+                            docker login --username AWS --password-stdin "$ECR_REGISTRY"
+                        docker build --pull -t "$ECR_REGISTRY/$ECR_BACKEND_REPOSITORY:$IMAGE_TAG" applications/backend
+                        docker build --pull -t "$ECR_REGISTRY/$ECR_FRONTEND_REPOSITORY:$IMAGE_TAG" applications/frontend
+                        docker push "$ECR_REGISTRY/$ECR_BACKEND_REPOSITORY:$IMAGE_TAG"
+                        docker push "$ECR_REGISTRY/$ECR_FRONTEND_REPOSITORY:$IMAGE_TAG"
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to EKS with Helm') {
+            when {
+                allOf {
+                    branch 'main'
+                    not { expression { params.PROVISION_INFRA } }
+                }
+            }
+            steps {
+                withAWS(credentials: 'aws-creds', region: "${AWS_REGION}") {
+                    sh '''
+                        set -eu
+                        aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER_NAME"
+                        kubectl create namespace "$K8S_NAMESPACE" \
+                            --dry-run=client -o yaml | kubectl apply -f -
+                        kubectl get secret expense-db --namespace "$K8S_NAMESPACE"
+
+                        helm upgrade --install backend kubernetes/helm/backend \
+                            --namespace "$K8S_NAMESPACE" \
+                            --set-string image.repository="$ECR_REGISTRY/$ECR_BACKEND_REPOSITORY" \
+                            --set-string image.tag="$IMAGE_TAG" \
+                            --atomic --wait --timeout 10m
+                        helm upgrade --install frontend kubernetes/helm/frontend \
+                            --namespace "$K8S_NAMESPACE" \
+                            --set-string image.repository="$ECR_REGISTRY/$ECR_FRONTEND_REPOSITORY" \
+                            --set-string image.tag="$IMAGE_TAG" \
+                            --atomic --wait --timeout 10m
+
+                        kubectl rollout status deployment/backend --namespace "$K8S_NAMESPACE" --timeout=5m
+                        kubectl rollout status deployment/frontend --namespace "$K8S_NAMESPACE" --timeout=5m
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            deleteDir()
+        }
+    }
+}
