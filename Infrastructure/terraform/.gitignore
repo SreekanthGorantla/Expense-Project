@@ -4,6 +4,7 @@
 # .tfstate files
 *.tfstate
 *.tfstate.*
+*.tfplan
 
 # Crash log files
 crash.log
@@ -37,6 +38,8 @@ terraform.rc
 
 # Ignore terraform locks
 .terraform.lock.hcl
+!modules/40-eks/.terraform.lock.hcl
+!modules/70-ecr/.terraform.lock.hcl
 
 # Ignore terragrunt cache
 .terragrunt-cache
